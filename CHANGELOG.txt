@@ -1,5 +1,12 @@
 Pint's Bags - Changelog
 
+v1.1.29
+- Bank: the Profession Tools button down the bank's side opens a menu - deposit (left-click) or take out (right-click)
+  all your profession tools, or just one profession's (Mining, Skinning, Enchanting, Fishing...), with how many of each
+  are on that side.
+- Sorting is much quicker: each step makes up to 24 moves at once (every swap whose slots are free), instead of one
+  move and a wait.  (Options: "Use the game's sort" is instant, in the game's order.)
+
 v1.1.28
 - Hunters can use thrown weapons after all (a hunter trained Thrown in game): they're suggested and counted as
   usable for hunters again, as before the last version.

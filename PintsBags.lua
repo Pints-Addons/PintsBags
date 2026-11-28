@@ -1198,6 +1198,19 @@ local PROF_TOOLS = {
 	[5060] = true,   -- Thieves' Tools
 }
 PB.PROF_TOOLS = PROF_TOOLS
+-- which profession each tool is for (fishing poles: "Fishing")
+local TOOL_PROF = {
+	[2901] = "Mining", [7005] = "Skinning", [5956] = "Blacksmithing", [6219] = "Engineering", [10498] = "Engineering",
+	[6218] = "Enchanting", [6339] = "Enchanting", [11130] = "Enchanting", [11145] = "Enchanting", [16207] = "Enchanting",
+	[9149] = "Alchemy", [15846] = "Leatherworking", [4471] = "Cooking", [5060] = "Lockpicking",
+}
+local TOOL_ORDER = { "Alchemy", "Blacksmithing", "Enchanting", "Engineering", "Leatherworking", "Mining", "Skinning", "Cooking", "Fishing", "Lockpicking" }
+local function ToolProf(link)
+	local id = link and tonumber(link:match("item:(%d+)"))
+	if id and TOOL_PROF[id] then return TOOL_PROF[id] end
+	local _, _, _, _, _, cls, sub = GetItemInfoInstant(link)
+	if cls == 2 and sub == 20 then return "Fishing" end
+end
 local function Category(d, ignoreNew)
 	local id = tonumber(d.link:match("item:(%d+)"))
 	-- picked up since you last sorted (your bags only)
@@ -1242,7 +1255,7 @@ local function StopMover(msg)
 	if msg then Print(msg) end
 	PB.RefreshAll()
 end
-function PB.MoveGroup(cat, toBank)
+function PB.MoveGroup(cat, toBank, prof)
 	if mover then StopMover("stopped."); return end
 	if not PB.atBank then Print("open your bank first."); return end
 	if InCombatLockdown() then Print("not in a fight."); return end
@@ -1257,7 +1270,8 @@ function PB.MoveGroup(cat, toBank)
 					-- (what it is, not "new": something just taken out of the bank sits in your bags as a new item)
 					local c = Category(d, cat ~= "new")
 					-- ("all": everything but your hearthstone and profession tools)
-					if c == cat or (cat == "all" and c ~= "hearth" and c ~= "tools") then queue[#queue + 1] = { bag, slot, d.link } end
+					-- (profession tools: just one profession's, when one was picked)
+					if (c == cat and (not prof or ToolProf(d.link) == prof)) or (cat == "all" and c ~= "hearth" and c ~= "tools") then queue[#queue + 1] = { bag, slot, d.link } end
 				end
 			end
 		end
@@ -1315,10 +1329,36 @@ function PB.BankStrip(w, show)
 			b:SetSize(28, 28); b:SetPoint("TOPLEFT", w, "TOPRIGHT", 2, -8 - (i - 1) * 31)
 			b:SetNormalTexture(g[3]); b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
 			b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-			b:SetScript("OnClick", function(_, btn) PB.MoveGroup(g[1], btn ~= "RightButton") end)
+			b:SetScript("OnClick", function(self, btn)
+				local toBank = btn ~= "RightButton"
+				if g[1] ~= "tools" or mover then PB.MoveGroup(g[1], toBank); return end
+				-- profession tools: pick which profession's (or all), from the ones on that side
+				local have = {}
+				for _, bag in ipairs(toBank and INV or BANK) do
+					if bag ~= BANK_ID or not TABS then
+						for slot = 1, NumSlots(bag) do
+							local d = LiveData(bag, slot)
+							if d then d.bag = bag; if Category(d, true) == "tools" then local pf = ToolProf(d.link); if pf then have[pf] = (have[pf] or 0) + 1 end end end
+						end
+					end
+				end
+				local verb = toBank and "Deposit" or "Take out"
+				local items = { { text = "|cffffd100" .. verb .. " profession tools:|r" }, { text = "All of them", fn = function() PB.MoveGroup("tools", toBank) end } }
+				for _, pf in ipairs(TOOL_ORDER) do
+					if have[pf] then items[#items + 1] = { text = pf .. "  |cff909090(" .. have[pf] .. ")|r", fn = function() PB.MoveGroup("tools", toBank, pf) end } end
+				end
+				if #items == 2 then items[2] = { text = "|cff909090none " .. (toBank and "in your bags" or "in the bank") .. "|r" } end
+				Menu(self, items)
+			end)
 			b:SetScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 				GameTooltip:AddLine(g[2])
+				if g[1] == "tools" then
+					GameTooltip:AddLine("Left-click: Deposit profession tools - choose which profession's", 1, 1, 1, true)
+					GameTooltip:AddLine("Right-click: Take profession tools out - choose which profession's", 1, 1, 1, true)
+					GameTooltip:AddLine("Click again while moving to stop.", 0.6, 0.8, 1, true)
+					GameTooltip:Show(); return
+				end
 				GameTooltip:AddLine("Left-click: Deposit all " .. g[2]:lower() .. " into the bank", 1, 1, 1, true)
 				GameTooltip:AddLine("Right-click: Take all " .. g[2]:lower() .. " out of the bank", 1, 1, 1, true)
 				if g[1] == "all" then GameTooltip:AddLine("(not your hearthstone or profession tools)", 0.6, 0.6, 0.6, true) end
@@ -2051,59 +2091,77 @@ local function Positions(bags, family)
 	for _, bag in ipairs(bags) do if BagFamily(bag) == family then for s = 1, NumSlots(bag) do pos[#pos + 1] = { bag, s } end end end
 	return pos
 end
+-- Each step makes many moves at once - every swap whose two slots are free (not still settling from the last moves),
+-- planned on a running copy of the bags - rather than one move and a wait. Slots still settling are skipped and picked
+-- up on the next step.
+local PER_STEP = 24
 local function Step()
 	if InCombatLockdown() then Print("sorting stopped - combat."); job = nil; sorter:Hide(); return end
-	if CursorHasItem() or AnyLocked(job.bags) then return end
+	if CursorHasItem() then return end
 	job.moves = job.moves + 1
 	if job.moves > 400 or GetTime() - job.started > 60 then Print("sorting gave up part way - try again."); job = nil; sorter:Hide(); return end
+	local busy, made, waiting = {}, 0, false
+	local function Swap(a, b)
+		C.PickupContainerItem(a[1], a[2]); C.PickupContainerItem(b[1], b[2])
+		if CursorHasItem() then C.PickupContainerItem(a[1], a[2]); ClearCursor(); return false end
+		busy[a[1] .. ":" .. a[2]] = true; busy[b[1] .. ":" .. b[2]] = true
+		made = made + 1
+		return true
+	end
 	for _, family in ipairs(job.families) do
 		local pos = Positions(job.bags, family)
-		-- first put partial stacks of the same item together
-		local partial = {}
-		for _, p in ipairs(pos) do
+		-- a copy of what's where (kept up to date as moves are made this step)
+		local cur, locked = {}, {}
+		for n, p in ipairs(pos) do
 			local i = SlotInfo(p[1], p[2])
-			if i and i.hyperlink then
-				local max = select(8, GetItemInfo(i.hyperlink)) or 1
-				if max > 1 and i.stackCount < max then
-					local k = i.hyperlink
-					if partial[k] then
-						C.PickupContainerItem(p[1], p[2]); C.PickupContainerItem(partial[k][1], partial[k][2])
-						if CursorHasItem() then C.PickupContainerItem(p[1], p[2]) end
-						return
-					end
-					partial[k] = p
+			if i and i.isLocked then locked[n] = true; waiting = true end
+			cur[n] = (i and i.hyperlink) and { link = i.hyperlink, count = i.stackCount } or false
+		end
+		local function Free(n) local p = pos[n]; return not locked[n] and not busy[p[1] .. ":" .. p[2]] end
+		-- first put partial stacks of the same item together (each pair at most once per step)
+		local partial, merged = {}, false
+		for n = 1, #pos do
+			local c = cur[n]
+			if c then
+				local max = select(8, GetItemInfo(c.link)) or 1
+				if max > 1 and c.count < max then
+					local k = c.link
+					if partial[k] and Free(n) and Free(partial[k]) then
+						if Swap(pos[n], pos[partial[k]]) then merged = true end
+						partial[k] = nil
+						if made >= PER_STEP then return end
+					elseif not partial[k] then partial[k] = n end
 				end
 			end
 		end
+		-- stacks just merged: sort once they've settled (their counts change)
+		if merged then return end
 		-- then the order
 		local items = {}
-		for _, p in ipairs(pos) do
-			local i = SlotInfo(p[1], p[2])
-			if i and i.hyperlink then local k = SortKey(i.hyperlink, i.stackCount); k.at = p; items[#items + 1] = k end
-		end
+		for n, c in ipairs(cur) do if c then local k = SortKey(c.link, c.count); items[#items + 1] = k end end
 		table.sort(items, Before)
 		for n, want in ipairs(items) do
-			local p = pos[n]
-			local cur = SlotInfo(p[1], p[2])
-			if not (cur and cur.hyperlink == want.link and cur.stackCount == -want.count) then
-				-- find the wanted item somewhere after this spot
+			local c = cur[n]
+			if not (c and c.link == want.link and c.count == -want.count) and Free(n) then
 				for m = n + 1, #pos do
-					local q = pos[m]
-					local i = SlotInfo(q[1], q[2])
-					if i and i.hyperlink == want.link and i.stackCount == -want.count then
-						C.PickupContainerItem(q[1], q[2]); C.PickupContainerItem(p[1], p[2])
-						if CursorHasItem() then C.PickupContainerItem(q[1], q[2]) end
-						return
+					local d = cur[m]
+					if d and d.link == want.link and d.count == -want.count and Free(m) then
+						if not Swap(pos[m], pos[n]) then return end
+						cur[n], cur[m] = cur[m], cur[n]
+						if made >= PER_STEP then return end
+						break
 					end
 				end
 			end
 		end
 	end
+	-- nothing left to move (and nothing still settling): done
+	if made > 0 or AnyLocked(job.bags) then return end
 	job = nil; sorter:Hide()
 	PB.RefreshAll()
 end
 local acc = 0
-sorter:SetScript("OnUpdate", function(_, e) acc = acc + e; if acc < 0.08 then return end; acc = 0; if job then Step() end end)
+sorter:SetScript("OnUpdate", function(_, e) acc = acc + e; if acc < 0.05 then return end; acc = 0; if job then Step() end end)
 function PB.Sort(w)
 	if InCombatLockdown() then Print("can't sort in combat."); return end
 	if w.offline then return end
