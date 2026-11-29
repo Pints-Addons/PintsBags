@@ -1,6 +1,11 @@
 Pint's Bags - Changelog
 
 v1.1.30
+- Bank: the Tradeskill button down the bank's side opens a menu - deposit (left-click) or take out (right-click) all
+  your trade goods, or just one kind: Enchanting, Cloth, Leather, Herbs, Ore, bars & stone, Gems, Elemental, Engineering
+  parts - with how many stacks of each are on that side.
+- Depositing or taking out: things a profession bag takes go into that bag first (enchanting mats into the enchanting
+  bag, herbs into the herb bag), then into ordinary bags once it's full.
 - WoW Forever: a third currency spot along the bottom of the bags, showing Tarnished Undermine Reals to start (click any
   spot to show a different currency there). Hover for each character's amount and the account total.
 - WoW Forever: the game's own bank window no longer shows alongside Pint's Bags' bank. At login the

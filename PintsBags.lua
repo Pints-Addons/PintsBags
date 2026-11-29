@@ -1238,15 +1238,19 @@ PB.Category = Category
 local mover
 local function ItemFamily(link) local ok, f = pcall(GetItemFamily, link); return ok and f or 0 end
 -- an empty slot on the other side that takes this item (a profession bag only takes its own kind)
+-- (a profession bag that takes it comes first - enchanting mats into the enchanting bag - then any ordinary bag)
 local function EmptyFor(bags, link, taken)
 	local fam = ItemFamily(link)
-	for _, bag in ipairs(bags) do
-		if bag ~= BANK_ID or not TABS then
-			local bf = BagFamily(bag)
-			if bf == 0 or (fam and bit.band(fam, bf) ~= 0) then
-				for slot = 1, NumSlots(bag) do
-					local info = SlotInfo(bag, slot)
-					if not info and not (taken and taken[bag .. ":" .. slot]) then return bag, slot end
+	for pass = 1, 2 do
+		for _, bag in ipairs(bags) do
+			if bag ~= BANK_ID or not TABS then
+				local bf = BagFamily(bag)
+				local fits = (pass == 1 and bf ~= 0 and fam and bit.band(fam, bf) ~= 0) or (pass == 2 and (bf == 0 or (fam and bit.band(fam, bf) ~= 0)))
+				if fits then
+					for slot = 1, NumSlots(bag) do
+						local info = SlotInfo(bag, slot)
+						if not info and not (taken and taken[bag .. ":" .. slot]) then return bag, slot end
+					end
 				end
 			end
 		end
@@ -1274,7 +1278,9 @@ function PB.MoveGroup(cat, toBank, prof)
 					local c = Category(d, cat ~= "new")
 					-- ("all": everything but your hearthstone and profession tools)
 					-- (profession tools: just one profession's, when one was picked)
-					if (c == cat and (not prof or ToolProf(d.link) == prof)) or (cat == "all" and c ~= "hearth" and c ~= "tools") then queue[#queue + 1] = { bag, slot, d.link } end
+					-- (or just one kind of trade goods, when one was picked: a function that says yes or no)
+					local pick = not prof or (type(prof) == "function" and prof(d.link)) or (type(prof) == "string" and ToolProf(d.link) == prof)
+					if (c == cat and pick) or (cat == "all" and c ~= "hearth" and c ~= "tools") then queue[#queue + 1] = { bag, slot, d.link } end
 				end
 			end
 		end
@@ -1334,6 +1340,36 @@ function PB.BankStrip(w, show)
 			b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 			b:SetScript("OnClick", function(self, btn)
 				local toBank = btn ~= "RightButton"
+				-- tradeskill goods: pick which kind (enchanting, cloth, herbs...), from the ones on that side
+				if g[1] == "trade" and not mover then
+					local KINDS = { [7] = "Cloth", [8] = "Leather", [9] = "Ore, bars & stone", [10] = "Herbs", [11] = "Gems", [12] = "Elemental",
+						[13] = "Enchanting", [14] = "Engineering parts", [15] = "Other trade goods" }
+					local function KindOf(link)
+						local id = tonumber(link:match("item:(%d+)")) or 0
+						local name, _, _, _, _, _, _, _, loc = GetItemInfo(link)
+						local _, _, _, _, _, cls, sub = GetItemInfoInstant(link)
+						local k = PB.Purpose and PB.Purpose(id, name or "", cls, sub, loc)
+						return KINDS[k] and k or 15
+					end
+					local have = {}
+					for _, bag in ipairs(toBank and INV or BANK) do
+						if bag ~= BANK_ID or not TABS then
+							for slot = 1, NumSlots(bag) do
+								local d = LiveData(bag, slot)
+								if d then d.bag = bag; if Category(d, true) == "trade" then local k = KindOf(d.link); have[k] = (have[k] or 0) + 1 end end
+							end
+						end
+					end
+					local verb = toBank and "Deposit" or "Take out"
+					local items = { { text = "|cffffd100" .. verb .. " tradeskill goods:|r" }, { text = "All of them", fn = function() PB.MoveGroup("trade", toBank) end } }
+					for k = 7, 15 do
+						if have[k] then items[#items + 1] = { text = KINDS[k] .. "  |cff909090(" .. have[k] .. " stack" .. (have[k] == 1 and "" or "s") .. ")|r",
+							fn = function() PB.MoveGroup("trade", toBank, function(link) return KindOf(link) == k end) end } end
+					end
+					if #items == 2 then items[2] = { text = "|cff909090none " .. (toBank and "in your bags" or "in the bank") .. "|r" } end
+					Menu(self, items)
+					return
+				end
 				if g[1] ~= "tools" or mover then PB.MoveGroup(g[1], toBank); return end
 				-- profession tools: pick which profession's (or all), from the ones on that side
 				local have = {}
@@ -1356,6 +1392,12 @@ function PB.BankStrip(w, show)
 			b:SetScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 				GameTooltip:AddLine(g[2])
+				if g[1] == "trade" then
+					GameTooltip:AddLine("Left-click: Deposit tradeskill goods - all, or one kind (enchanting, cloth, herbs, ore...)", 1, 1, 1, true)
+					GameTooltip:AddLine("Right-click: Take tradeskill goods out - all, or one kind", 1, 1, 1, true)
+					GameTooltip:AddLine("Click again while moving to stop.", 0.6, 0.8, 1, true)
+					GameTooltip:Show(); return
+				end
 				if g[1] == "tools" then
 					GameTooltip:AddLine("Left-click: Deposit profession tools - choose which profession's", 1, 1, 1, true)
 					GameTooltip:AddLine("Right-click: Take profession tools out - choose which profession's", 1, 1, 1, true)
