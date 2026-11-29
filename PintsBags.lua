@@ -176,7 +176,7 @@ end
 local CUR = C_CurrencyInfo
 -- (WoW Forever only: Classic Era has no currencies to show)
 local HAS_CUR = CUR and CUR.GetCurrencyInfo and type(issecretvalue) == "function" and true or false
-local CUR_DEFAULT = { "Merchant's Favor", "Honor Points" }
+local CUR_DEFAULT = { "Merchant's Favor", "Honor Points", "Tarnished Undermine Real" }
 local function SlotCurrency(i) local v = db and db.curSlots and db.curSlots[i]; if v == nil then return CUR_DEFAULT[i] end; return v or nil end
 local DEFAULT_CUR = { "Merchant's Favor" }
 local function CurIcon(icon) return icon and ("|T" .. icon .. ":14:14:0:0|t") or "" end
@@ -323,16 +323,19 @@ end
 -- fill a window's two currency spots (rec = the saved character being viewed, or nil for you)
 -- space the two spots evenly between the free-slot count (left) and the gold (right)
 local function SpaceCurrencySlots(w)
-	local b1, b2 = w.curBtn[1], w.curBtn[2]
+	-- (three spots: Merchant's Favor, Honor Points and Tarnished Undermine Reals unless you pick others)
 	local left, right = w.free and w.free:GetRight(), w.money and w.money.t and w.money.t:GetLeft()
 	local wl = w:GetLeft()
 	if not (left and right and wl) then return end
-	local w1 = b1:IsShown() and b1:GetWidth() or 0
-	local w2 = b2:IsShown() and b2:GetWidth() or 0
-	local gap = (right - left - w1 - w2) / 3
+	local total, n = 0, #w.curBtn
+	for _, b in ipairs(w.curBtn) do total = total + (b:IsShown() and b:GetWidth() or 0) end
+	local gap = (right - left - total) / (n + 1)
 	if gap < 4 then return end
-	b1:ClearAllPoints(); b1:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", left - wl + gap, 8)
-	b2:ClearAllPoints(); b2:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", left - wl + gap + w1 + gap, 8)
+	local x = left - wl + gap
+	for _, b in ipairs(w.curBtn) do
+		b:ClearAllPoints(); b:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", x, 8)
+		x = x + (b:IsShown() and b:GetWidth() or 0) + gap
+	end
 end
 function PB.UpdateCurrencySlots(w, rec)
 	if not w.curBtn then return end
@@ -1028,10 +1031,10 @@ local function MakeWindow(kind)
 	end)
 	w.money:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	-- currencies, just left of the gold
-	-- two currency spots in the middle of the bottom edge (Merchant's Favor and Honor Points to start), away from the
+	-- three currency spots along the bottom edge (Merchant's Favor, Honor Points and Tarnished Undermine Reals to start), away from the
 	-- gold so they aren't misread at a glance. Hover: every character's amount and the account total. Click: pick another.
 	w.curBtn = {}
-	for i = 1, 2 do
+	for i = 1, 3 do
 		local b = CreateFrame("Button", nil, w); b:SetSize(16, 16); b:EnableMouse(true)
 		if i == 1 then b:SetPoint("BOTTOMRIGHT", w, "BOTTOM", -12, 8) else b:SetPoint("BOTTOMLEFT", w, "BOTTOM", 8, 8) end   -- (until spaced)
 		b.t = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); b.t:SetPoint("RIGHT")
@@ -2233,6 +2236,16 @@ ev:SetScript("OnEvent", function(_, e, a1)
 			return
 		end
 		PB.atBank = true
+		-- the game's bank window came up anyway (WoW Forever can say "no bank tab bought" at login, before it knows, so it
+		-- wasn't put away then): shrink it to an invisible dot - hiding it outright would close the bank - and put it away
+		-- for good when the bank closes
+		local function Shrink()
+			if BankFrame and BankFrame:IsShown() and BankFrame:GetParent() ~= stash and not PB.bankFull and not InCombatLockdown() and PB.atBank then
+				pcall(BankFrame.UnregisterEvent, BankFrame, "BANKFRAME_OPENED")
+				BankFrame:SetAlpha(0); BankFrame:SetScale(0.01); PB.bankUnstashed = true
+			end
+		end
+		Shrink(); C_Timer.After(0.1, Shrink)
 		local b = PB.Window("bank"); b.viewing = nil; b:Show(); PB.Refresh(b)
 		PB.Open(); PB.Refresh(PB.Window("inv"))
 		if not InCombatLockdown() then PB.BankStrip(b, true) end

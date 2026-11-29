@@ -1,5 +1,12 @@
 Pint's Bags - Changelog
 
+v1.1.30
+- WoW Forever: a third currency spot along the bottom of the bags, showing Tarnished Undermine Reals to start (click any
+  spot to show a different currency there). Hover for each character's amount and the account total.
+- WoW Forever: the game's own bank window no longer shows alongside Pint's Bags' bank. At login the
+  game can report no bank tab bought before it knows better, which left its window out; now it's put away when the bank
+  opens.
+
 v1.1.29
 - Bank: the Profession Tools button down the bank's side opens a menu - deposit (left-click) or take out (right-click)
   all your profession tools, or just one profession's (Mining, Skinning, Enchanting, Fishing...), with how many of each
