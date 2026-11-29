@@ -854,8 +854,16 @@ local function Menu(anchor, items)
 			local hl = b:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); hl:SetColorTexture(1, 0.82, 0, 0.18)
 			menu.b[i] = b
 		end
-		b.t:SetText(it.text); b:EnableMouse(it.fn ~= nil)
+		b.t:SetText(it.text); b:EnableMouse(it.fn ~= nil or it.tip ~= nil)
 		b:SetScript("OnClick", function() menu:Hide(); if it.fn then it.fn() end end)
+		-- (hover: what's in it, when the item has a list)
+		b:SetScript("OnEnter", function(self)
+			if not it.tip then return end
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			for k, line in ipairs(it.tip) do if k == 1 then GameTooltip:AddLine(line) else GameTooltip:AddLine(line, 1, 1, 1) end end
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
 		b:Show()
 	end
 	for i = #items + 1, #menu.b do menu.b[i]:Hide() end
@@ -1351,20 +1359,37 @@ function PB.BankStrip(w, show)
 						local k = PB.Purpose and PB.Purpose(id, name or "", cls, sub, loc)
 						return KINDS[k] and k or 15
 					end
-					local have = {}
+					local have, what = {}, {}
 					for _, bag in ipairs(toBank and INV or BANK) do
 						if bag ~= BANK_ID or not TABS then
 							for slot = 1, NumSlots(bag) do
 								local d = LiveData(bag, slot)
-								if d then d.bag = bag; if Category(d, true) == "trade" then local k = KindOf(d.link); have[k] = (have[k] or 0) + 1 end end
+								if d then
+									d.bag = bag
+									if Category(d, true) == "trade" then
+										local k = KindOf(d.link); have[k] = (have[k] or 0) + 1
+										-- what's in each kind: item name and how many
+										local nm = GetItemInfo(d.link) or d.link:match("%[(.-)%]") or "?"
+										what[k] = what[k] or {}
+										local info = SlotInfo(bag, slot)
+										what[k][nm] = (what[k][nm] or 0) + ((info and info.stackCount) or 1)
+									end
+								end
 							end
 						end
 					end
 					local verb = toBank and "Deposit" or "Take out"
 					local items = { { text = "|cffffd100" .. verb .. " tradeskill goods:|r" }, { text = "All of them", fn = function() PB.MoveGroup("trade", toBank) end } }
 					for k = 7, 15 do
-						if have[k] then items[#items + 1] = { text = KINDS[k] .. "  |cff909090(" .. have[k] .. " stack" .. (have[k] == 1 and "" or "s") .. ")|r",
-							fn = function() PB.MoveGroup("trade", toBank, function(link) return KindOf(link) == k end) end } end
+						if have[k] then
+							local tip = { KINDS[k] }
+							local names = {}
+							for nm in pairs(what[k] or {}) do names[#names + 1] = nm end
+							table.sort(names)
+							for _, nm in ipairs(names) do tip[#tip + 1] = nm .. "  |cff909090x" .. what[k][nm] .. "|r" end
+							items[#items + 1] = { text = KINDS[k] .. "  |cff909090(" .. have[k] .. " stack" .. (have[k] == 1 and "" or "s") .. ")|r", tip = tip,
+								fn = function() PB.MoveGroup("trade", toBank, function(link) return KindOf(link) == k end) end }
+						end
 					end
 					if #items == 2 then items[2] = { text = "|cff909090none " .. (toBank and "in your bags" or "in the bank") .. "|r" } end
 					Menu(self, items)

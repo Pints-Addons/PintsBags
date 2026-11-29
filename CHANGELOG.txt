@@ -1,5 +1,8 @@
 Pint's Bags - Changelog
 
+v1.1.31
+- Bank: hover a kind in the Tradeskill menu (Enchanting, Herbs, Cloth...) to see which items and how many it would move.
+
 v1.1.30
 - Bank: the Tradeskill button down the bank's side opens a menu - deposit (left-click) or take out (right-click) all
   your trade goods, or just one kind: Enchanting, Cloth, Leather, Herbs, Ore, bars & stone, Gems, Elemental, Engineering
