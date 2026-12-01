@@ -545,9 +545,12 @@ do
 				return
 			end
 			-- bags closed? lay them out anyway (out of sight), so the use buttons can wait in place for when they're opened
-			local inv = PB.windows and PB.windows.inv     -- (PB.windows: the windows table is made further down the file)
+			-- (made now if the bags haven't been opened yet this session, so there's still something to pin)
+			local inv = PB.windows and (PB.windows.inv or (PB.toggleBtn and db.replaceBags and PB.Window and PB.Window("inv")))
 			if inv and not inv:IsShown() and not inv.offline and PB.toggleBtn then pcall(PB.Refresh, inv, true) end
 			local ls = useLayer:GetEffectiveScale()
+			local fc = { at = date("%H:%M:%S"), inv = inv and true or false, shown = inv and inv:IsShown() or false, slots = 0, pinned = 0, noRect = 0, off = useOff }
+			PB.fightCheck = fc
 			for _, b in pairs(liveButtons) do
 				-- every slot ignores right-click in a fight (only the pinned use buttons may use items)
 				if type(issecretvalue) == "function" then b:RegisterForClicks("LeftButtonUp"); b.pbNoRight = true end
@@ -557,12 +560,13 @@ do
 					b:RegisterForClicks("LeftButtonUp")
 					local l, bt = b:GetLeft(), b:GetBottom()
 					local here = b:IsVisible() or (PB.toggleBtn and inv and b.pbWindow == inv and not inv.offline and b:IsShown())
+					if here then fc.slots = fc.slots + 1; if not (l and bt) then fc.noRect = fc.noRect + 1 end end
 					if here and not useOff and not PB.testClick and l and bt then
 						local sc = b:GetEffectiveScale() / ls
 						o:ClearAllPoints(); o:SetPoint("BOTTOMLEFT", useLayer, "BOTTOMLEFT", l * sc, bt * sc)
 						o:SetSize(b:GetWidth() * sc, b:GetHeight() * sc)
 						o:SetFrameStrata(USE_STRATA); o:SetFrameLevel(5); o:Show()
-						PB.fightLock = true
+						PB.fightLock = true; fc.pinned = fc.pinned + 1
 					else
 						o:Hide(); o:ClearAllPoints()
 					end
@@ -1066,7 +1070,7 @@ local function MakeWindow(kind)
 	end
 
 	w:SetScript("OnShow", function(self)
-		PlaySound(SOUNDKIT and SOUNDKIT.IG_BACKPACK_OPEN or 862)
+		if not PB.quietOpen then PlaySound(SOUNDKIT and SOUNDKIT.IG_BACKPACK_OPEN or 862) end
 		-- a search still running from another window: show it in this one's box too, so it can be seen and cleared
 		-- (a window opened later had an empty box but still faded everything that didn't match)
 		local q = PB.searchText or ""
@@ -1074,6 +1078,11 @@ local function MakeWindow(kind)
 		self.search:SetShown(q ~= "")
 		PB.Refresh(self)
 		if self.kind == "inv" and PB.SyncUseLayer then PB.SyncUseLayer() end
+		-- opened mid-fight some other way than the bag key, the backpack or the minimap button: the use buttons stay away
+		if self.kind == "inv" and InCombatLockdown() and PB.toggleBtn and not useLayer:IsShown() and not PB.openNote then
+			PB.openNote = true
+			Print("bags opened that way in a fight can't use items - open them with your bag key, the backpack button or the minimap button instead.")
+		end
 	end)
 	w:SetScript("OnHide", function(self)
 		if self.kind == "inv" and PB.fightLock and InCombatLockdown() and not PB.secureToggle and not (PB.toggleBtn and not useLayer:IsShown()) then
@@ -1091,7 +1100,7 @@ local function MakeWindow(kind)
 			PB.searchText = ""
 			for _, ow in pairs(windows) do ow.search:SetText(""); ow.search:Hide() end
 		end
-		PlaySound(SOUNDKIT and SOUNDKIT.IG_BACKPACK_CLOSE or 863)
+		if not PB.quietOpen then PlaySound(SOUNDKIT and SOUNDKIT.IG_BACKPACK_CLOSE or 863) end
 		self.viewing = nil
 		if self.kind == "bank" and PB.atBank then
 			PB.atBank = false
@@ -2017,7 +2026,9 @@ function PB.BindBagKeys()
 	if not t or InCombatLockdown() then return end
 	ClearOverrideBindings(t)
 	if not db.replaceBags then return end
-	for _, action in ipairs({ "OPENALLBAGS", "TOGGLEBACKPACK" }) do
+	if PB.packOver then PB.packOver:SetShown(db.replaceBags and true or false) end
+	for _, o in ipairs(PB.slotOver or {}) do o:SetShown(db.replaceBags and true or false) end
+	for _, action in ipairs({ "OPENALLBAGS", "TOGGLEBACKPACK", "TOGGLEBAG1", "TOGGLEBAG2", "TOGGLEBAG3", "TOGGLEBAG4", "TOGGLEBAG5" }) do
 		for _, key in ipairs({ GetBindingKey(action) }) do if key then SetOverrideBindingClick(t, false, key, "PintsBagsToggle", "LeftButton") end end
 	end
 end
@@ -2043,8 +2054,56 @@ function PB.SecureToggleSetup()
 	closeBtn:RegisterForClicks("LeftButtonUp", "LeftButtonDown"); closeBtn:SetAttribute("useOnKeyDown", false)
 	closeBtn:SetAttribute("type1", "click"); closeBtn:SetAttribute("clickbutton1", t)
 	closeBtn:SetFrameStrata(USE_STRATA); closeBtn:SetFrameLevel(6); closeBtn:Hide()
+	-- the backpack button on the bag bar: clicking it in a fight opened the bags the ordinary way, without the use
+	-- buttons, so nothing in them could be used. A see-through secure button over it presses the toggle instead
+	-- (right-click passes through to the button underneath)
+	local pack = _G.MainMenuBarBackpackButton or (_G.BagsBar and _G.BagsBar.BackpackButton)
+	if pack then
+		local o = CreateFrame("Button", "PintsBagsPackOver", pack, "SecureActionButtonTemplate")
+		o:SetAllPoints(pack); o:SetFrameLevel(pack:GetFrameLevel() + 5)
+		o:RegisterForClicks("LeftButtonUp", "LeftButtonDown"); o:SetAttribute("useOnKeyDown", false)
+		o:SetAttribute("type1", "click"); o:SetAttribute("clickbutton1", t)
+		if o.SetPassThroughButtons then pcall(o.SetPassThroughButtons, o, "RightButton", "MiddleButton") end
+		o:SetScript("OnEnter", function() local f = pack:GetScript("OnEnter"); if f then pcall(f, pack) end end)
+		o:SetScript("OnLeave", function() local f = pack:GetScript("OnLeave"); if f then pcall(f, pack) end end)
+		PB.packOver = o
+	end
+	-- the four bag slots beside it the same way (dragging a bag on or off a slot still works: the drag is passed on)
+	PB.slotOver = {}
+	local CI = C_Container and C_Container.ContainerIDToInventoryID
+	for i = 0, 3 do
+		local sb = _G["CharacterBag" .. i .. "Slot"]
+		if sb and CI then
+			local inv = CI(i + 1)
+			local o = CreateFrame("Button", "PintsBagsSlotOver" .. i, sb, "SecureActionButtonTemplate")
+			o:SetAllPoints(sb); o:SetFrameLevel(sb:GetFrameLevel() + 5)
+			o:RegisterForClicks("LeftButtonUp", "LeftButtonDown"); o:SetAttribute("useOnKeyDown", false)
+			o:SetAttribute("type1", "click"); o:SetAttribute("clickbutton1", t)
+			if o.SetPassThroughButtons then pcall(o.SetPassThroughButtons, o, "RightButton", "MiddleButton") end
+			o:RegisterForDrag("LeftButton")
+			o:SetScript("OnDragStart", function() if inv and PickupBagFromSlot then pcall(PickupBagFromSlot, inv) end end)
+			o:SetScript("OnReceiveDrag", function() if inv and CursorHasItem() and PutItemInBag then pcall(PutItemInBag, inv) end end)
+			o:SetScript("OnEnter", function() local f = sb:GetScript("OnEnter"); if f then pcall(f, sb) end end)
+			o:SetScript("OnLeave", function() local f = sb:GetScript("OnLeave"); if f then pcall(f, sb) end end)
+			PB.slotOver[#PB.slotOver + 1] = o
+		end
+	end
 	PB.SyncUseLayer()
 	PB.BindBagKeys()
+	-- lay the bags out once now (out of sight), so a fight that starts before you've opened them still finds every
+	-- slot to put a use button over
+	C_Timer.After(3, function()
+		if InCombatLockdown() or not db.replaceBags then return end
+		local w = PB.Window("inv")
+		if w:IsShown() then return end
+		-- opened and closed again unseen and unheard (opening once is what gives every slot its place on screen)
+		PB.quietOpen = true
+		w:SetAlpha(0); w:Show()
+		C_Timer.After(0.2, function()
+			if not InCombatLockdown() and w:GetAlpha() == 0 then w:Hide() end
+			w:SetAlpha(1); PB.quietOpen = nil
+		end)
+	end)
 	local ub = CreateFrame("Frame")
 	ub:RegisterEvent("UPDATE_BINDINGS"); ub:RegisterEvent("PLAYER_REGEN_ENABLED")
 	ub:SetScript("OnEvent", function(_, e)
@@ -2363,6 +2422,14 @@ SlashCmdList.PINTSBAGS = function(msg)
 				pb.GetEffectiveAlpha and pb:GetEffectiveAlpha() or -1, pb:GetFrameStrata(), R(pb), (PB.dockTarget and PB.dockTarget.tabN) and ("slot " .. PB.dockTarget.tabN) or "Buy bag slot",
 				PB.dockTarget and R(PB.dockTarget) or "-", yn(pb:IsEnabled()), yn(pb:IsMouseEnabled()), PB.UnclipCount and PB.UnclipCount() or 0))
 		end
+	elseif msg == "fightcheck" then
+		local fc = PB.fightCheck
+		if not fc then Print("no fight seen yet since the last /reload.") else
+			Print(("last fight start %s: bag window %s (%s), slots laid out %d, use buttons placed %d, slots with no position %d, use buttons off %s"):format(
+				fc.at, fc.inv and "made" or "not made", fc.shown and "open" or "closed", fc.slots, fc.pinned, fc.noRect, fc.off and "yes" or "no"))
+		end
+		Print(("now: in a fight %s, use layer %s, bag key bound to the toggle %s, backpack button covered %s"):format(InCombatLockdown() and "yes" or "no",
+			useLayer:IsShown() and "showing" or "hidden", (PB.toggleBtn and GetBindingKey("OPENALLBAGS")) and "yes" or "no", (PB.packOver and PB.packOver:IsShown()) and "yes" or "no"))
 	elseif msg == "gamebuttons" then
 		db.gameButtonsTest = not db.gameButtonsTest
 		if not db.gameButtonsTest then PB.UndockItems() end

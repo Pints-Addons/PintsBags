@@ -1,5 +1,15 @@
 Pint's Bags - Changelog
 
+v1.1.32
+- WoW Forever: potions and other items can be used from your bags in a fight even when you hadn't opened the bags yet
+  this session: a few seconds after you log in the bags are opened and closed again, unseen and silent, so every slot
+  has its place ready for the use buttons (before, right-click did nothing).
+- WoW Forever: the backpack button on the bag bar opens the bags in a fight the same way as the bag key, so items in
+  them can be used. So do the four bag slots beside it (dragging bags on and off them still works) and the single-bag
+  keys (F8-F12 by default).
+- /pbag fightcheck: what was ready for using items when the last fight started.
+- WoW Forever: bags opened in a fight some other way say so, and which ways let you use items.
+
 v1.1.31
 - Bank: hover a kind in the Tradeskill menu (Enchanting, Herbs, Cloth...) to see which items and how many it would move.
 
