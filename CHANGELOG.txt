@@ -1,5 +1,16 @@
 Pint's Bags - Changelog
 
+v1.1.33
+- WoW Forever: depositing at the bank (Everything, Tradeskill, Enchanting...) fills your profession bags first again -
+  enchanting mats into the enchanting bag, herbs into the herb bag - then ordinary bags. On Forever every item looked
+  like it fitted no profession bag, so they went into ordinary bags first.
+- WoW Forever: click Tarnished Undermine Real at the bottom of the bags for everything it buys - trinkets, epic belts,
+  rings, cloaks, librams/totems/idols, flask recipes, Molten Core materials and more, with prices, the vendor (Pix
+  Xizzix, Stranglethorn Vale), and green where you have enough. Hover for the item, Shift-click to link it. Right-click
+  a currency now picks a different one for that spot.
+  Filters along the top: one group (Trinkets, Belts, Rings, Cloaks, Relics, Recipes, Mats, Other) or All, "For my
+  class" (your armour type and your libram/idol/totem) and "Can afford now".
+
 v1.1.32
 - WoW Forever: potions and other items can be used from your bags in a fight even when you hadn't opened the bags yet
   this session: a few seconds after you log in the bags are opened and closed again, unseen and silent, so every slot

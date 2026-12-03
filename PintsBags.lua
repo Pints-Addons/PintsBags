@@ -1055,12 +1055,16 @@ local function MakeWindow(kind)
 			GameTooltip:SetOwner(self, "ANCHOR_TOP")
 			if self.name then CurrencyTooltip(self.name, self.icon) else GameTooltip:AddLine("Empty currency spot") end
 			GameTooltip:AddLine(" ")
-			GameTooltip:AddLine("Click: show a different currency here", 0.6, 0.8, 1)
+			if PB.HasShop and PB.HasShop(self.name) then GameTooltip:AddLine("Click: what it buys", 0.6, 0.8, 1)
+				GameTooltip:AddLine("Right-click: show a different currency here", 0.6, 0.8, 1)
+			else GameTooltip:AddLine("Click: show a different currency here", 0.6, 0.8, 1) end
 			GameTooltip:Show()
 		end)
 		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-		b:SetScript("OnClick", function(self)
+		b:SetScript("OnClick", function(self, btn)
 			GameTooltip:Hide()
+			-- (left-click a currency that has a shop list: what it buys; right-click, or one without a list: pick another)
+			if btn ~= "RightButton" and PB.ShowCurrencyShop and self.name and PB.ShowCurrencyShop(self.name, self.icon) then return end
 			-- (clicking the spot again closes the list)
 			local m = _G.PintsBagsCurrencyMenu
 			if m and m:IsShown() and m.anchor == self then m:Hide(); return end
@@ -1253,7 +1257,10 @@ PB.Category = Category
 -- At the bank, every group in the grouped view gets an arrow by its name: in your bags it puts that whole group in the
 -- bank, in the bank it takes the whole group out into your bags. One stack at a time, into empty slots (Sort restacks).
 local mover
-local function ItemFamily(link) local ok, f = pcall(GetItemFamily, link); return ok and f or 0 end
+-- (WoW Forever's client has only C_Item.GetItemFamily: without it every item looked like it fitted no profession bag,
+-- so enchanting mats went into ordinary bank bags first)
+local GetFamily = (C_Item and C_Item.GetItemFamily) or GetItemFamily
+local function ItemFamily(link) if not GetFamily then return 0 end; local ok, f = pcall(GetFamily, link); return ok and type(f) == "number" and f or 0 end
 -- an empty slot on the other side that takes this item (a profession bag only takes its own kind)
 -- (a profession bag that takes it comes first - enchanting mats into the enchanting bag - then any ordinary bag)
 local function EmptyFor(bags, link, taken)
@@ -1262,7 +1269,8 @@ local function EmptyFor(bags, link, taken)
 		for _, bag in ipairs(bags) do
 			if bag ~= BANK_ID or not TABS then
 				local bf = BagFamily(bag)
-				local fits = (pass == 1 and bf ~= 0 and fam and bit.band(fam, bf) ~= 0) or (pass == 2 and (bf == 0 or (fam and bit.band(fam, bf) ~= 0)))
+				local band = (bit and bit.band) or (bit32 and bit32.band)
+				local fits = (pass == 1 and bf > 0 and fam ~= 0 and band(fam, bf) ~= 0) or (pass == 2 and (bf == 0 or (bf > 0 and fam ~= 0 and band(fam, bf) ~= 0)))
 				if fits then
 					for slot = 1, NumSlots(bag) do
 						local info = SlotInfo(bag, slot)
