@@ -1,5 +1,9 @@
 Pint's Bags - Changelog
 
+v1.1.34
+- Empty slots in a quiver or ammo pouch have a brown wash, so they don't read as free space, and the free count at the
+  bottom adds "ammo free/total" beside the ordinary bags' count.
+
 v1.1.33
 - WoW Forever: depositing at the bank (Everything, Tradeskill, Enchanting...) fills your profession bags first again -
   enchanting mats into the enchanting bag, herbs into the herb bag - then ordinary bags. On Forever every item looked

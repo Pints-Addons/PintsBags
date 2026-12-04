@@ -650,6 +650,7 @@ local function OffButton(i)
 	end)
 	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	b:SetScript("OnClick", function(self) if self.link then HandleModifiedItemClick(self.link) end end)
+	b.pbOffline = true      -- (a saved character's slot: its bag kinds can't be asked of the game)
 	offButtons[i] = b
 	return b
 end
@@ -754,7 +755,14 @@ local function Paint(b, bag, d, search)
 		if icon then icon:SetTexture(nil); icon:Hide() end
 		if SetItemButtonCount then SetItemButtonCount(b, 0) elseif count then count:SetText("") end
 		b.pbBack:Show(); b.pbGlow:Hide(); b.pbQuest:Hide(); b.pbNew:Hide(); b.pbJunk:Hide(); b.pbUp:Hide(); b.pbLevel:SetText("")
-		if b.pbTint then b.pbTint:SetShown(REAGENT ~= nil and bag == REAGENT) end
+		-- (empty slots in a reagent bag: a light wash; in a quiver or ammo pouch: a brown one - they only take arrows or
+		-- bullets, so they shouldn't read as free space)
+		if b.pbTint then
+			local fam = (type(bag) == "number" and not b.pbOffline) and BagFamily(bag) or 0
+			if fam == 1 or fam == 2 then b.pbTint:SetColorTexture(0.55, 0.32, 0.12, 0.55); b.pbTint:Show()
+			elseif REAGENT ~= nil and bag == REAGENT then b.pbTint:SetColorTexture(0.92, 0.90, 0.82, 0.38); b.pbTint:Show()
+			else b.pbTint:Hide() end
+		end
 		b:SetAlpha((search and search ~= "") and 0.3 or 1)
 	end
 	-- the slot frame: the game's own (blue) border in the grouped view; in the one big bag it goes,
@@ -1695,7 +1703,7 @@ function PB.Refresh(w, force)
 	else
 		for _, bag in ipairs(w.bags) do for slot = 1, NumSlots(bag) do list[#list + 1] = { bag = bag, slot = slot } end end
 	end
-	local used, total = 0, 0
+	local used, total, ammoU, ammoT = 0, 0, 0, 0
 	for i, e in ipairs(list) do
 		local b
 		if offline then b = OffButton(i); b:SetParent(w.grid); b:SetFrameStrata(w:GetFrameStrata())
@@ -1713,7 +1721,8 @@ function PB.Refresh(w, force)
 		b.pbFreeText:SetText("")
 		if w.onlyBag ~= nil and e.bag ~= w.onlyBag then b:SetAlpha(0.15) end
 		e.family = offline and 0 or BagFamily(e.bag)
-		if e.family == 0 then total = total + 1; if e.d then used = used + 1 end end
+		if e.family == 0 then total = total + 1; if e.d then used = used + 1 end
+		elseif e.family == 1 or e.family == 2 then ammoT = ammoT + 1; if e.d then ammoU = ammoU + 1 end end
 	end
 	for _, h in ipairs(w.headers) do h:Hide() end
 	for _, hb in ipairs(w.hbtns or {}) do hb:Hide() end
@@ -1731,7 +1740,8 @@ function PB.Refresh(w, force)
 			Place(e.b, i, size, gap, cols, w.grid); e.b:SetFrameLevel(w:GetFrameLevel() + 5); e.b:Show()
 		end
 	end
-	w.free:SetText(("|cffffffff%d|r/%d free"):format(total - used, total))
+	w.free:SetText(("|cffffffff%d|r/%d free"):format(total - used, total)
+		.. (ammoT > 0 and ("  |cffc08040ammo %d/%d|r"):format(ammoT - ammoU, ammoT) or ""))
 	-- (your own saved bank: gold and currencies are what you have now, not what they were when the bank was saved)
 	local mine = who == ME
 	w.money.t:SetText((offline and not mine) and (rec and rec.money and Money(rec.money) or "") or Money(GetMoney()))
