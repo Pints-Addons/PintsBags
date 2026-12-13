@@ -433,6 +433,7 @@ local function Sync(b)
 	local o = b.pbUse
 	if not o or InCombatLockdown() then return end
 	if b:IsVisible() and not useOff then
+		if PB.ScrollUse then PB.ScrollUse(b) end
 		o:ClearAllPoints(); o:SetAllPoints(b)
 		o:SetFrameStrata(USE_STRATA); o:SetFrameLevel(5)
 		o:Show()
@@ -474,6 +475,30 @@ local function AddUse(b, bag, slot)
 	Sync(b)
 end
 local function SyncAll() for _, b in pairs(liveButtons) do Sync(b) end end
+-- (WoW Forever) right-click on an untranslated Scroll ("Scroll: OMIT KESA") casts Comprehend Scroll on it, for a mage
+-- who knows it: the use button's macro casts the spell and then picks that slot. Set out of a fight, when the bags change.
+local COMPREHEND = "Comprehend Scroll"
+local function KnowsComprehend()
+	local i = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(COMPREHEND)
+	return i and i.spellID and IsPlayerSpell and IsPlayerSpell(i.spellID) or false
+end
+local function ScrollUse(b)
+	local o = b.pbUse
+	if not o or InCombatLockdown() then return end
+	local info = C.GetContainerItemInfo and C.GetContainerItemInfo(b.pbBag, b.pbSlot)
+	local link = info and info.hyperlink
+	local name = link and not (issecretvalue and issecretvalue(link)) and link:match("%[(.-)%]")
+	local scroll = name and name:find("^Scroll: ") and KnowsComprehend()
+	local want = (scroll and ("/cast " .. COMPREHEND .. "\n") or "") .. "/use " .. o.pbSlot
+	if o:GetAttribute("macrotext2") ~= want then o:SetAttribute("macrotext2", want) end
+end
+PB.ScrollUse = ScrollUse
+PB.ScrollUseAll = function() if type(issecretvalue) ~= "function" or InCombatLockdown() then return end; for _, b in pairs(liveButtons) do ScrollUse(b) end end
+do
+	local f = CreateFrame("Frame")
+	for _, e in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED", "SPELLS_CHANGED" }) do pcall(f.RegisterEvent, f, e) end
+	f:SetScript("OnEvent", function() C_Timer.After(0.2, PB.ScrollUseAll) end)
+end
 -- Using an item ON another item (a crate that takes Strange Dust, Disenchant, Pick Lock, a weapon stone...): the game
 -- waits for you to left-click the second item. Through the game's own slot code that left-click is blocked on WoW Forever
 -- ("PintsBags tried to call UseContainerItem"), so while it's waiting the use buttons take the left-click too.
